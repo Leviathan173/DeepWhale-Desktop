@@ -1,6 +1,7 @@
 # CHANGELOG
 
 ## 2026-12-04
+- chore: bump version to 0.5.0
 - feat(desktop): 下线梭子蟹（suoxie.codes）相关功能——移除每日签到/抽奖福利、梭子蟹余额展示及其令牌抓取/续期、对应通知阈值；旧配置中的 suoxie provider 与气泡项自动归一到 DeepSeek
 - 初始化 CHANGELOG（agent，从 git log 生成）
 
