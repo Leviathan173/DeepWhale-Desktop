@@ -166,12 +166,11 @@ dndBox.type = 'checkbox'
 dndBox.className = 'dshwv-check'
 dndBox.title = '勿扰：大肥鱼保持睡觉，不自动活动'
 dndBox.addEventListener('change', function () { setDnd(dndBox.checked, true) })
-// 启用的供应商列表（按此顺序点击鲸鱼轮换）：deepseek 恒有，百炼/梭子蟹有凭据才加入；
+// 启用的供应商列表（按此顺序点击鲸鱼轮换）：deepseek 恒有，百炼有凭据才加入；
 // 再按设置页「点击展示的提供商」过滤（空列表按后端归一后的默认全选处理）。
 function providerList() {
   var list = ['deepseek']
   if (state.hasBailian) list.push('bailian')
-  if (state.hasSuoxie) list.push('suoxie')
   var on = state.bubbleProviders
   if (Array.isArray(on) && on.length) {
     list = list.filter(function (p) { return on.indexOf(p) >= 0 })
@@ -321,8 +320,6 @@ var state = {
   bubbleProviders: null,
   hasBailian: false,
   bailian: null,
-  hasSuoxie: false,
-  suoxie: null,
   credentialRefreshNeeded: false,
   credentialRefresh: '',
   // 凭据失效待用户处理：非空时单击鲸鱼改为「更新登录凭据」，不再是轮换供应商
@@ -711,7 +708,7 @@ function playDshClick() {
 }
 // 余额档位：0..5（0 满溢 … 5 分文不剩），两种口径：
 // - 百炼：后端给 "80.8%" 这种带百分号的剩余额度字符串，按已用百分比分档（每 20% 一档）
-// - 金额型（DeepSeek / 梭子蟹）：每 25 元一档，≥125 元算满档
+// - 金额型（DeepSeek）：每 25 元一档，≥125 元算满档
 function dshBalanceTier() {
   if (state.provider === 'bailian') {
     var b = state.bailian
@@ -960,7 +957,6 @@ var MURMUR_MORE = [
 function singleCenter(style, text, color, wrap, v) { return [null, { t: text, s: style, c: color || '', w: !!wrap, v: v || null }, null] }
 function providerLabel() {
   if (state.provider === 'bailian') return '百炼 TokenPlan'
-  if (state.provider === 'suoxie') return '梭子蟹余额'
   return 'DeepSeek 余额'
 }
 function buildGroup1() {
@@ -980,22 +976,6 @@ function buildGroup1() {
       { t: (b.period === 'month' ? '月剩余额度' : '周剩余额度'), s: 'S', c: '' },
       { t: String(b.remaining != null ? b.remaining : '--'), s: 'B', c: '' },
       { t: '重置 ' + fmtReset(b.resetAt), s: 'C', c: '' }
-    ]
-  }
-  if (state.provider === 'suoxie') {
-    var s = state.suoxie
-    if (!s || !s.ok) {
-      if (s && (String(s.error || '').indexOf('HTTP 401') >= 0 || String(s.error || '').indexOf('HTTP 403') >= 0)) return [{ t: '梭子蟹凭据失效', s: 'A', c: '#e0433f' }, null, { t: state.credentialRefresh === 'failed' ? '请登录调试浏览器后重试' : '正在尝试自动更新', s: 'C', c: '' }]
-      return [
-        { t: '梭子蟹 · 未配置', s: 'A', c: '' },
-        null,
-        { t: '请在设置获取 token', s: 'C', c: '' }
-      ]
-    }
-    return [
-      { t: '梭子蟹余额', s: 'A', c: '' },
-      { t: fmt(s.balance, s.currency || 'CNY'), s: 'B', c: '' },
-      { t: '今日已用 ' + fmt(s.todayUsage, s.currency || 'CNY'), s: 'C', c: '' }
     ]
   }
   var peak = !!state.isPeak
@@ -1135,7 +1115,7 @@ function hideBubble() {
 
 // ---- 余额/花费通知：阈值 + 本小时累计 + 每个条件每小时最多一次 ----
 // 阈值来自配置（get_config）；deepseek 按金额(元)，百炼按百分比。
-var notifyCfg = { dsHourlyLimit: null, dsMinBalance: null, blHourlyPct: null, blRemainingPct: null, sxHourlyLimit: null, sxMinBalance: null }
+var notifyCfg = { dsHourlyLimit: null, dsMinBalance: null, blHourlyPct: null, blRemainingPct: null }
 function numThreshold(v) { return (typeof v === 'number') && isFinite(v) && v > 0 ? v : null }
 function applyNotifyCfg(d) {
   if (!d) return
@@ -1143,14 +1123,12 @@ function applyNotifyCfg(d) {
   notifyCfg.dsMinBalance = numThreshold(d.dsMinBalance)
   notifyCfg.blHourlyPct = numThreshold(d.blHourlyPct)
   notifyCfg.blRemainingPct = numThreshold(d.blRemainingPct)
-  notifyCfg.sxHourlyLimit = numThreshold(d.sxHourlyLimit)
-  notifyCfg.sxMinBalance = numThreshold(d.sxMinBalance)
 }
 // 本小时起点与 Δ 累计：跨小时归零重算（重启后从当前值起算）
-var hourState = { hour: -1, prevDs: null, dsSpend: 0, prevBl: null, blSpend: 0, prevSx: null, sxSpend: 0 }
+var hourState = { hour: -1, prevDs: null, dsSpend: 0, prevBl: null, blSpend: 0 }
 // 百炼上次的剩余百分比：变了才播余额档位动画（用于「余额提示」判定）
 var lastBlRemaining = null
-var lastNotif = { dsLow: -1, dsHourly: -1, blLow: -1, blHourly: -1, sxLow: -1, sxHourly: -1 }
+var lastNotif = { dsLow: -1, dsHourly: -1, blLow: -1, blHourly: -1 }
 function fmtV(v) { return String(Number(v)) }
 // 计算/判定通知条件；命中返回气泡行，未命中返回 false。
 function checkNotifs(data) {
@@ -1159,18 +1137,13 @@ function checkNotifs(data) {
   var currency = String(data.currency || 'CNY')
   var bl = data && data.bailian
   var blRemain = (bl && bl.ok) ? parseFloat(String(bl.remaining)) : NaN
-  var sx = data && data.suoxie
-  var sxBal = (sx && sx.ok) ? Number(sx.balance) : NaN
-  var sxCurrency = (sx && sx.currency) || 'CNY'
   // 小时累计
   if (hourState.hour !== hour) {
     hourState.hour = hour
     hourState.dsSpend = 0
     hourState.blSpend = 0
-    hourState.sxSpend = 0
     hourState.prevDs = bal
     hourState.prevBl = blRemain
-    hourState.prevSx = sxBal
   } else {
     if (isFinite(hourState.prevDs)) {
       var d = hourState.prevDs - bal
@@ -1182,11 +1155,6 @@ function checkNotifs(data) {
       if (b > 0) hourState.blSpend += b
     }
     hourState.prevBl = blRemain
-    if (isFinite(hourState.prevSx) && isFinite(sxBal)) {
-      var x = hourState.prevSx - sxBal
-      if (x > 0) hourState.sxSpend += x
-    }
-    hourState.prevSx = sxBal
   }
   function did(key) {
     if (lastNotif[key] === hour) return false
@@ -1213,16 +1181,6 @@ function checkNotifs(data) {
             { t: hourState.blSpend.toFixed(1) + '%', s: 'B', c: '' },
             { t: '超过 ' + fmtV(notifyCfg.blHourlyPct) + '%', s: 'C', c: '' }]
   }
-  if (notifyCfg.sxMinBalance != null && isFinite(sxBal) && sxBal < notifyCfg.sxMinBalance && did('sxLow')) {
-    return [{ t: '梭子蟹 余额不足', s: 'A', c: '#e0433f' },
-            { t: fmt(sxBal, sxCurrency), s: 'B', c: '' },
-            { t: '低于 ¥' + fmtV(notifyCfg.sxMinBalance), s: 'C', c: '' }]
-  }
-  if (notifyCfg.sxHourlyLimit != null && hourState.sxSpend >= notifyCfg.sxHourlyLimit && did('sxHourly')) {
-    return [{ t: '梭子蟹 本小时已花费', s: 'A', c: '#e0433f' },
-            { t: fmt(hourState.sxSpend, sxCurrency), s: 'B', c: '' },
-            { t: '超过 ¥' + fmtV(notifyCfg.sxHourlyLimit), s: 'C', c: '' }]
-  }
   return false
 }
 // 通知泡泡：复用点击鲸鱼的气泡样式，只替换文案
@@ -1242,7 +1200,6 @@ function showNotifBubble(lines) {
 var stickyLines = null
 function credentialProviderLabel(p) {
   if (p === 'bailian') return '百炼'
-  if (p === 'suoxie') return '梭子蟹'
   return 'DeepSeek'
 }
 function credentialStickyLines() {
@@ -1425,7 +1382,7 @@ function render() {
       amount = '--'
       hint = state.message ? state.message.slice(0, 14) : '获取失败 · 点击重试'
     } else if (!b || !b.ok) {
-      if (state.credentialRefreshNeeded && (state.provider === 'deepseek' || (b && b.credentialExpired) || (state.suoxie && (String(state.suoxie.error || '').indexOf('HTTP 401') >= 0 || String(state.suoxie.error || '').indexOf('HTTP 403') >= 0)))) {
+      if (state.credentialRefreshNeeded && (state.provider === 'deepseek' || (b && b.credentialExpired))) {
         amount = '--'
         hint = state.credentialRefresh === 'failed' ? '凭据失效 · 请检查调试浏览器登录' : '正在自动更新登录凭据'
         amountEl.textContent = amount
@@ -1560,23 +1517,19 @@ function refresh(manual) {
           clearStickyBubble()
         }
         state.bailian = (data && data.bailian) || null
-        state.suoxie = (data && data.suoxie) || null
         // 凭据存在与否以接口返回为准：configured===false 才是「没配置」；
         // 账户运行中新增凭据（设置页抓取后 emit refresh）也能在这里生效。
         if (data.bailian) state.hasBailian = data.bailian.configured === false ? false : true
-        if (data.suoxie) state.hasSuoxie = data.suoxie.configured === false ? false : true
         normalizeProvider()
-        // 展示金额来源：suoxie 走它自己的 balance/todayUsage（与 deepseek 同款余额展示），
-        // 其余用顶层 deepseek totalBalance/todayUsage。
-        var useSx = state.provider === 'suoxie' && data.suoxie && data.suoxie.ok
-        var nb = Number(useSx ? data.suoxie.balance : data.totalBalance)
-        var nc = String((useSx ? data.suoxie.currency : data.currency) || 'CNY')
+        // 展示金额统一取顶层 DeepSeek 的 totalBalance/currency/todayUsage。
+        var nb = Number(data.totalBalance)
+        var nc = String(data.currency || 'CNY')
         var changed = state.balance !== null && (nb !== state.balance || nc !== state.currency)
         var currencyChanged = state.currency !== null && nc !== state.currency
         state.balance = nb
         state.currency = nc
         state.message = ''
-        var tu = useSx ? data.suoxie.todayUsage : data.todayUsage
+        var tu = data.todayUsage
         state.todayUsage = tu !== undefined ? tu : null
         state.isPeak = !!data.isPeak
         // 通知判定优先于余额滚动/常规气泡：命中则先 render 更新余额文本（气泡内容由
@@ -1600,13 +1553,6 @@ function refresh(manual) {
           if (blNow !== null && !isFinite(blNow)) blNow = null
           if (blNow !== null && lastBlRemaining !== null && blNow !== lastBlRemaining) playDshBalance()
           lastBlRemaining = blNow
-        } else if (state.provider === 'suoxie' && !useSx) {
-          // 展示供应商是梭子蟹但抓取失败（如 JWT 过期）：报它自己的错，别拿 DeepSeek 数字顶包
-          state.status = 'error'
-          state.message = (data.suoxie && data.suoxie.error)
-            ? String(data.suoxie.error)
-            : '未配置梭子蟹 · 请在设置获取'
-          render()
         } else if (changed && !currencyChanged) {
           if (!manual) {
             showBubble()
@@ -2293,9 +2239,6 @@ function applyConfig(d) {
   if (d && typeof d.hasBailian === 'boolean') {
     state.hasBailian = d.hasBailian
   }
-  if (d && typeof d.hasSuoxie === 'boolean') {
-    state.hasSuoxie = d.hasSuoxie
-  }
   if (d && typeof d.provider === 'string') {
     state.provider = d.provider
   }
@@ -2354,32 +2297,6 @@ function bootWidget() {
         var d = (e && e.payload) || {}
         if (state.credentialBusy) return
         showCredentialFailure(String(d.provider || state.provider), d.error)
-      })
-      // 梭子蟹福利自动化结果：成功播报；失败每 15 分钟重试，凭证类失败改为长气泡待办
-      var lastWelfareFail = null
-      evt.listen('suoxie-welfare', function (e) {
-        var d = e && e.payload
-        if (!d) return
-        if (d.ok) {
-          var okLines = [
-            { t: '梭子蟹福利', s: 'A', c: '' },
-            { t: String(d.message || '已完成'), s: 'B', c: '#2fa24c', w: true }
-          ]
-          if (d.date) okLines.push({ t: '明天见~', s: 'C', c: '' })
-          showNotifBubble(okLines)
-          refresh(true)
-        } else if (d.needsUser) {
-          // 登录态失败：交给长气泡待办，点鲸鱼更新登录
-          state.needCredential = 'suoxie'
-          state.credentialScope = 'login'
-          if (!state.credentialBusy) showStickyBubble(credentialStickyLines())
-        } else if (d.date && lastWelfareFail !== d.date) {
-          lastWelfareFail = d.date
-          showNotifBubble([
-            { t: '梭子蟹福利失败', s: 'A', c: '#e0433f' },
-            { t: String(d.error || '未知错误'), s: 'C', c: '#e0433f', w: true }
-          ])
-        }
       })
     }
   } catch (err) {}

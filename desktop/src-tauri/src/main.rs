@@ -9,7 +9,6 @@ mod config;
 mod login;
 mod opencode;
 mod pricing;
-mod welfare;
 
 use std::time::Duration;
 
@@ -35,8 +34,8 @@ fn main() {
             apilog::init(&dir);
             let client = reqwest::Client::builder()
                 .user_agent("deepwhale-desktop/0.1")
-                // 连接阶段上限 30s：梭子蟹常有 10s+ 的 connect 卡顿，而各请求自己的
-                // .timeout() 已经负责更短的上限（DeepSeek 15s / 百炼 10s / 平台 15s）。
+                // 连接阶段上限 30s，给慢连接留余量；各请求自己的 .timeout() 另负责更短的上限
+                // （DeepSeek 15s / 百炼 10s / 平台 15s）。
                 .connect_timeout(Duration::from_secs(30))
                 .build()
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -61,8 +60,6 @@ fn main() {
                 tray: tray_visibility,
                 popup: popup_visibility,
             });
-            // 梭子蟹每日福利（签到+抽奖）后台循环：凭据不全/开关关闭时循环体空转。
-            tauri::async_runtime::spawn(welfare::daily_loop(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -73,11 +70,7 @@ fn main() {
             load_credentials,
             capture_bailian_credentials,
             save_bailian_credentials,
-            capture_suoxie_token,
-            save_suoxie_token,
             refresh_credentials_now,
-            save_suoxie_welfare,
-            run_suoxie_welfare,
             get_usage_providers,
             set_usage_providers,
             auto_discover_pricing,
@@ -412,10 +405,6 @@ async fn get_balance(app: tauri::AppHandle) -> Result<Value, String> {
                             json!({"status":"refreshed", "provider":provider}),
                         );
                     }
-                    // 续期成功且今天福利还没跑：立刻补一次，不必等下一轮循环
-                    if provider == "suoxie" {
-                        maybe_run_welfare_now(&app);
-                    }
                 }
                 Err(e) => {
                     eprintln!("[credential] 自动更新失败（{provider}）: {e}");
@@ -480,11 +469,6 @@ fn settle_credential_state(app: &tauri::AppHandle, payload: &Value) {
     }
 }
 
-/// 凭据需要用户介入：只提示一次，之后保留「需要手动更新」状态直到续期成功。
-pub(crate) fn mark_needs_user(app: &tauri::AppHandle, provider: &str, error: &str) {
-    mark_needs_user_scoped(app, provider, "login", error)
-}
-
 /// scope: "login" = 登录令牌真的失效；"usage" = 仅用量令牌失效（余额不受影响）。
 pub(crate) fn mark_needs_user_scoped(
     app: &tauri::AppHandle,
@@ -528,41 +512,15 @@ fn confirm_credential_ok(app: &tauri::AppHandle, provider: &str) {
     }
 }
 
-/// 续期成功后，若今天签到还没完成就立刻跑一次福利（后台循环只管兜底）。
-fn maybe_run_welfare_now(app: &tauri::AppHandle) {
-    let due = {
-        let state = app.state::<AppState>();
-        let _g = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
-        let cfg = config::read(&state.dir);
-        cfg.suoxie_welfare
-            && cfg.suoxie_token.is_some()
-            && cfg.suoxie_api_key.is_some()
-            && cfg.suoxie_welfare_date.as_deref() != Some(balance::suoxie_today().as_str())
-    };
-    if due {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = welfare::execute(&app).await {
-                eprintln!("[welfare] 续期后补跑失败: {e}");
-            }
-        });
-    }
-}
-
 /// 后台静默续期：只用 refresh_token / 已开着的调试浏览器，**绝不拉起新窗口**。
 /// 需要人工登录时由前端长气泡引导用户点击（走 refresh_credentials_now / capture_*）。
 async fn refresh_credentials_quiet(app: &tauri::AppHandle) -> Result<(), String> {
     const NO_ATTACH: &str = "未开启「附加调试浏览器」，无法自动更新该凭据";
     let state = app.state::<AppState>();
-    let client = state.client.clone();
-    let (provider, attach, refresh_token) = {
+    let (provider, attach) = {
         let _g = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
         let cfg = config::read(&state.dir);
-        (
-            cfg.provider,
-            cfg.debug_attach.then_some(cfg.debug_port),
-            cfg.suoxie_refresh_token,
-        )
+        (cfg.provider, cfg.debug_attach.then_some(cfg.debug_port))
     };
     match provider.as_str() {
         "deepseek" => {
@@ -581,14 +539,6 @@ async fn refresh_credentials_quiet(app: &tauri::AppHandle) -> Result<(), String>
                 Some(creds.cookie),
                 Some(creds.post_data),
             );
-        }
-        "suoxie" => {
-            let t = login::refresh_suoxie_quiet(&client, refresh_token.as_deref(), attach).await?;
-            let _g = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
-            config::write_suoxie_token(&state.dir, Some(t.token));
-            if let Some(rt) = t.refresh_token {
-                config::write_suoxie_refresh_token(&state.dir, Some(rt));
-            }
         }
         _ => return Err("不支持自动刷新此供应商凭证".to_string()),
     }
@@ -686,7 +636,6 @@ async fn do_refresh_credentials_now(app: tauri::AppHandle) -> Result<Value, Stri
 
     // 3) 只有确认已保存的凭据真的失效，才允许拉起登录浏览器。
     let out = match provider.as_str() {
-        "suoxie" => capture_suoxie_token(app.clone()).await?,
         "bailian" => capture_bailian_credentials(app.clone()).await?,
         _ => capture_login_token(app.clone())
             .await
@@ -713,12 +662,6 @@ fn get_config(app: tauri::AppHandle) -> Value {
         "provider": cfg.provider,
         "bubbleProviders": cfg.bubble_providers,
         "hasBailian": cfg.bailian_cookie.is_some() && cfg.bailian_post_data.is_some(),
-        "hasSuoxie": cfg.suoxie_token.is_some(),
-        "hasSuoxieApiKey": cfg.suoxie_api_key.is_some(),
-        "suoxieWelfare": cfg.suoxie_welfare,
-        "suoxieWelfareModel": cfg.suoxie_welfare_model,
-        "suoxieWelfareDate": cfg.suoxie_welfare_date,
-        "hasSuoxieRefresh": cfg.suoxie_refresh_token.is_some(),
         "credentialNeedsUser": st
             .credential_needs_user
             .load(std::sync::atomic::Ordering::Relaxed),
@@ -726,8 +669,6 @@ fn get_config(app: tauri::AppHandle) -> Value {
         "dsMinBalance": cfg.ds_min_balance,
         "blHourlyPct": cfg.bl_hourly_pct,
         "blRemainingPct": cfg.bl_remaining_pct,
-        "sxHourlyLimit": cfg.sx_hourly_limit,
-        "sxMinBalance": cfg.sx_min_balance,
         "debugAttach": cfg.debug_attach,
         "debugPort": cfg.debug_port,
     })
@@ -781,8 +722,6 @@ fn set_notify_prefs(
     ds_min_balance: Option<f64>,
     bl_hourly_pct: Option<f64>,
     bl_remaining_pct: Option<f64>,
-    sx_hourly_limit: Option<f64>,
-    sx_min_balance: Option<f64>,
 ) -> Value {
     let st = app.state::<AppState>();
     let _g = st.cfg.lock().unwrap_or_else(|e| e.into_inner());
@@ -792,8 +731,6 @@ fn set_notify_prefs(
         ds_min_balance,
         bl_hourly_pct,
         bl_remaining_pct,
-        sx_hourly_limit,
-        sx_min_balance,
     );
     json!({ "ok": true })
 }
@@ -877,8 +814,6 @@ fn load_credentials(app: tauri::AppHandle) -> Value {
         "platformToken": cfg.platform_token,
         "bailianCookie": cfg.bailian_cookie,
         "bailianPostData": cfg.bailian_post_data,
-        "suoxieToken": cfg.suoxie_token,
-        "suoxieApiKey": cfg.suoxie_api_key,
     })
 }
 
@@ -929,68 +864,6 @@ fn save_bailian_credentials(
         .or(cfg.bailian_post_data);
     config::write_bailian_credentials(dir, cookie, post_data);
     json!({ "ok": true })
-}
-
-/// 梭子蟹：自动抓取登录 JWT（+ refresh_token），写回 config，触发刷新。
-#[tauri::command]
-async fn capture_suoxie_token(app: tauri::AppHandle) -> Result<Value, String> {
-    let attach = attach_port(&app);
-    let tokens = login::capture_suoxie_token(attach).await?;
-    {
-        let st = app.state::<AppState>();
-        let _g = st.cfg.lock().unwrap_or_else(|e| e.into_inner());
-        config::write_suoxie_token(&st.dir, Some(tokens.token.clone()));
-        if let Some(rt) = tokens.refresh_token.clone() {
-            config::write_suoxie_refresh_token(&st.dir, Some(rt));
-            // 有了 refresh_token，以后到期前可静默续期，不必再开浏览器
-        }
-    }
-    app.state::<AppState>()
-        .credential_needs_user
-        .store(false, std::sync::atomic::Ordering::Relaxed);
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.emit("refresh-balance", ());
-    }
-    maybe_run_welfare_now(&app);
-    Ok(json!({ "suoxieToken": tokens.token }))
-}
-
-/// 手动保存梭子蟹 token（留空 = 保留原值；清空时一并清掉 refresh_token）。
-#[tauri::command]
-fn save_suoxie_token(app: tauri::AppHandle, suoxie_token: Option<String>) -> Value {
-    let st = app.state::<AppState>();
-    let _g = st.cfg.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = &st.dir;
-    let keep = config::read(dir).suoxie_token;
-    let token = suoxie_token.filter(|s| !s.trim().is_empty()).or(keep);
-    let cleared = token.is_none();
-    config::write_suoxie_token(dir, token);
-    if cleared {
-        config::write_suoxie_refresh_token(dir, None);
-    }
-    json!({ "ok": true })
-}
-
-/// 梭子蟹福利：保存 API Key / 自动开关 / 凑调用模型（key/模型留空 = 保留原值）。
-#[tauri::command]
-fn save_suoxie_welfare(
-    app: tauri::AppHandle,
-    suoxie_api_key: Option<String>,
-    suoxie_welfare: Option<bool>,
-    suoxie_welfare_model: Option<String>,
-) -> Value {
-    let st = app.state::<AppState>();
-    let _g = st.cfg.lock().unwrap_or_else(|e| e.into_inner());
-    let keep = config::read(&st.dir).suoxie_welfare;
-    let enabled = suoxie_welfare.unwrap_or(keep);
-    config::write_suoxie_welfare(&st.dir, suoxie_api_key, enabled, suoxie_welfare_model);
-    json!({ "ok": true, "suoxieWelfare": enabled })
-}
-
-/// 手动跑一遍福利流程（设置页「立即执行」；与后台循环同一实现）。
-#[tauri::command]
-async fn run_suoxie_welfare(app: tauri::AppHandle) -> Result<Value, String> {
-    welfare::execute(&app).await
 }
 
 /// 读取计价表（未配置时返回内置默认表，供设置页编辑）。

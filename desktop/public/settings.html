@@ -40,7 +40,7 @@
       color: #203170;
       background: #fff;
     }
-    /* 勾选框不吃文本框的 padding/border/width:100%（福利、调试、计价表三处共用） */
+    /* 勾选框不吃文本框的 padding/border/width:100%（调试、计价表等处的复选框共用） */
     input[type="checkbox"], input[type="radio"] {
       width: auto; flex: 0 0 auto; padding: 0; margin: 0;
       border: none; border-radius: 0; background: none; accent-color: #203170;
@@ -169,57 +169,19 @@
         </div>
       </section>
 
-      <section id="sec-suoxie">
-        <h1>梭子蟹中转站</h1>
+      <section id="sec-debug">
+        <h1>自动获取凭据</h1>
         <div class="hint">
-          显示<b>剩余额度</b>与<b>当日使用量</b>（suoxie.codes）。该接口需登录后的 JWT 令牌。<br>
-          「自动获取」在勾选本区块底部「附加调试浏览器」时优先附加所配端口（复用已登录会话），
-          未勾选或连不上会拉起独立窗口登录 suoxie.codes。<br>
-          令牌约 24 小时过期；小鲸鱼会在到期前用抓取时一并保存的 <b>refresh_token</b> 自动续期，
-          不再依赖浏览器常开。<br>
-          只有续期失败（refresh_token 也失效）时才会在鲸鱼上弹长气泡：<b>点一下鲸鱼</b>即可重新登录更新。<br>
-          备用：抓取失败时可在 DevTools Network 里复制 <code>/api/v1/auth/me</code> 请求
-          <b>Authorization</b> 头里的令牌填入下方框。
-        </div>
-        <label for="suoxie-token">梭子蟹登录令牌（JWT，自动抓取时会填充）</label>
-        <input id="suoxie-token" type="password" placeholder="留空=保留原值" autocomplete="off" />
-        <div class="hint" id="suoxie-sensitivity" style="color:#e0433f">
-          令牌含登录会话凭据，仅保存在本机 config.json；请勿截图/分享，过期后重新自动获取即可。
-        </div>
-        <div class="row">
-          <button id="autosuoxie" class="ghost">自动获取梭子蟹令牌</button>
-          <button id="savesuoxie">保存梭子蟹令牌</button>
-          <span id="suoxiestatus"></span>
-        </div>
-
-        <div class="hint">
-          签到要求<b>当天至少一次成功的中转 API 调用</b>；不满足时小鲸鱼自动用下面的模型发一条最小请求
-          （<code>hi</code> + 1 token 输出，花费可忽略），再签到、免费抽奖、补签漏签日（恢复连签宝箱）。
-          按北京时区每天至多跑一次，失败每 15 分钟自动重试。<br>
-          API Key 在 suoxie.codes 控制台「令牌/Keys」页创建，与上面的登录 JWT 不同。
+          DeepSeek / 百炼的「自动获取」默认拉起独立窗口登录。勾选下方并填写端口后，改为优先附加
+          该端口上已运行的常驻调试浏览器（复用已登录会话），失败再回退新窗口。
         </div>
         <div class="row" style="margin-top:6px">
-          <input id="suoxie-welfare" type="checkbox" />
-          <label for="suoxie-welfare" style="margin:0;white-space:nowrap">每日自动签到 + 抽奖</label>
-        </div>
-        <label for="suoxie-api-key">梭子蟹 API Key（sk- 开头；留空=保留原值）</label>
-        <input id="suoxie-api-key" type="password" placeholder="sk-..." autocomplete="off" />
-        <label for="suoxie-welfare-model">凑调用模型（与控制台模型 ID 一致，默认 luna）</label>
-        <input id="suoxie-welfare-model" type="text" placeholder="luna" autocomplete="off" />
-        <div class="row">
-          <button id="savewelfare">保存福利设置</button>
-          <button id="runwelfare" class="ghost">立即执行</button>
-          <span id="welfarestatus"></span>
-        </div>
-
-        <div class="row" style="margin-top:14px">
           <input id="debug-attach" type="checkbox" />
           <label for="debug-attach" style="margin:0;white-space:nowrap">附加调试浏览器</label>
           <input id="debug-port" type="number" min="1" max="65535" step="1" placeholder="9222" style="width:92px;flex:0 0 auto" />
           <span id="debugstatus"></span>
         </div>
         <div class="hint">
-          勾选后各家「自动获取」均优先附加该端口的常驻调试浏览器（复用登录态），失败自动回退新窗口。
           Edge 可使用独立的 <code>debugprofile</code> 目录并以 <code>--remote-debugging-port=9222 --user-data-dir="%LOCALAPPDATA%\DeepWhale\debugprofile" --remote-debugging-address=127.0.0.1</code> 启动。CDP 仅允许本机访问；不要将端口转发或开放到局域网。
         </div>
       </section>
@@ -243,11 +205,6 @@
         <label for="bl-remaining-pct">百炼：周剩余额度低于（%）</label>
         <input id="bl-remaining-pct" type="number" min="0" max="100" step="1" placeholder="如 20" />
 
-        <label for="sx-hourly-limit">梭子蟹：本小时花费超过（元）</label>
-        <input id="sx-hourly-limit" type="number" min="0" step="0.5" placeholder="如 20" />
-        <label for="sx-min-balance">梭子蟹：余额低于（元）</label>
-        <input id="sx-min-balance" type="number" min="0" step="0.5" placeholder="如 10" />
-
         <div class="row">
           <button id="savenotify">保存通知设置</button>
           <span id="notifystatus"></span>
@@ -257,7 +214,7 @@
       <section id="sec-bubble">
         <h1>点击展示的提供商</h1>
         <div class="hint">
-          点击鲸鱼时，按 DeepSeek → 百炼 → 梭子蟹 的顺序轮换余额气泡。未配置凭据的供应商不会出现；至少勾选一个。
+          点击鲸鱼时，按 DeepSeek → 百炼 的顺序轮换余额气泡。未配置凭据的供应商不会出现；至少勾选一个。
         </div>
         <div class="row" style="margin-top:6px">
           <input id="bp-deepseek" type="checkbox" />
@@ -266,10 +223,6 @@
         <div class="row" style="margin-top:6px">
           <input id="bp-bailian" type="checkbox" />
           <label for="bp-bailian" style="margin:0;white-space:nowrap">百炼 TokenPlan</label>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <input id="bp-suoxie" type="checkbox" />
-          <label for="bp-suoxie" style="margin:0;white-space:nowrap">梭子蟹余额</label>
         </div>
         <div class="row">
           <button id="savebubble">保存展示列表</button>

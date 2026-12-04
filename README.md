@@ -10,10 +10,9 @@
 - 💰 **多供应商余额**：
   - DeepSeek 按量余额：60 秒自动刷新 + 点击鲸鱼手动刷新；余额变化数字滚动动画；瞬时网络抖动沿用最近余额不报错
   - 阿里百炼 TokenPlan（订阅制）：显示周剩余额度百分比与周重置时间
-  - 点击鲸鱼在已启用供应商间轮换（deepseek → 百炼 → …）
+  - 点击鲸鱼在已启用供应商间轮换（deepseek → 百炼）
   - 凭据缺失的供应商自动跳过
   - 登录态失效时后台静默续期；续不了才弹长气泡，点鲸鱼即可更新（详见「常见问题」）
-- 🎁 **梭子蟹每日福利**：自动凑一次中转调用 → 签到 → 抽奖（连签达标才抽）→ 补签漏签日；按上海时区每日一次，失败每 15 分钟重试
 - 📊 **今日已用**：
   - 实时·令牌（默认）：直接取平台用量接口的今日消费金额，与 platform.deepseek.com/usage 页面一致
   - 小鲸鱼记账：按会话历史重算当日消耗
@@ -77,7 +76,6 @@ npm run tauri build   # 产出 Windows 安装包（NSIS .exe + 更新包 + lates
 | ------ | ---- |
 | DeepSeek | 填入 `DEEPSEEK_API_KEY`（按量余额）。平台会话令牌可点「自动抓取」获取；令牌被服务拒绝时后台会尝试经调试浏览器更新（失败后每 10 分钟重试，不弹窗） |
 | 百炼 TokenPlan | 控制台内部接口无公开 API-key 入口。设置页可抓取登录 Cookie + 请求体；检测到明确未登录时后台会尝试经调试浏览器更新（同上） |
-| 梭子蟹 | 登录 JWT 约 24h 过期。抓取时会一并保存 `refresh_token`，到期前 10 分钟自动静默续期，**不需要浏览器常开**；refresh_token 也失效时鲸鱼会弹长气泡，点一下鲸鱼即可重新登录 |
 
 ### 日常 Edge 调试浏览器
 
@@ -94,11 +92,11 @@ npm run tauri build   # 产出 Windows 安装包（NSIS .exe + 更新包 + lates
 每次余额刷新都会在 `%APPDATA%\com.leviathan.deepwhale-desktop\api.log` 记一行接口调用：
 
 ```text
-2026-10-28T12:20:20Z [suoxie] GET https://suoxie.codes/api/v1/auth/me?timezone=Asia%2FShanghai -> ERR error sending request … / client error (Connect) / operation timed out 10014ms
+2026-10-28T12:20:20Z [bailian] POST https://bailian-cs.console.aliyun.com/data/api.json?... -> 200 412ms | {"code":"200",…
 2026-10-28T12:20:11Z [deepseek] GET https://api.deepseek.com/user/balance -> 200 264ms | {"is_available":true,…
 ```
 
-- 字段：时间、来源（`deepseek` / `platform` / `bailian` / `suoxie` / `suoxie-welfare` / `suoxie-chat` / `suoxie-refresh`）、method、完整 URL（含 query 参数）、状态码或错误原因、耗时、响应片段（单行、截断 300 字）
+- 字段：时间、来源（`deepseek` / `platform` / `bailian`）、method、完整 URL（含 query 参数）、状态码或错误原因、耗时、响应片段（单行、截断 300 字）
 - 不记请求头，Authorization / cookie / API Key 不会进日志
 - 上限 10MB，超出时只保留最近约 512KB，旧行丢弃
 
@@ -159,12 +157,12 @@ cargo run --bin tts_gen            # 幂等：已存在的 mp3 跳过；改文�
 cd desktop/src-tauri
 cargo fmt --check                                # 格式
 cargo clippy --all-targets -- -D warnings        # 静态检查
-cargo test                                       # 37 项单元测试
+cargo test                                       # 34 项单元测试
 ```
 
 ## 常见问题
 
-- **凭证失效提示**：应用会在服务明确拒绝登录态时**在后台**自动续期（梭子蟹用保存的 `refresh_token`，DeepSeek/百炼用已配置的调试浏览器），失败后每 10 分钟重试一次，**后台不会新开浏览器窗口**。全部失败时鲸鱼会弹一条**不自动关闭的长气泡**，点一下鲸鱼（或右键菜单「更新登录凭据」）才会拉起浏览器登录，登录成功后自动继续并补跑当天签到。
+- **凭证失效提示**：应用会在服务明确拒绝登录态时**在后台**用已配置的调试浏览器自动续期（DeepSeek / 百炼），失败后每 10 分钟重试一次，**后台不会新开浏览器窗口**。全部失败时鲸鱼会弹一条**不自动关闭的长气泡**，点一下鲸鱼（或右键菜单「更新登录凭据」）才会拉起浏览器登录，登录成功后自动继续。
 - **今日已用为 0**：数据源无当日会话，或模型未匹配计价表；仅 DeepSeek/Claude/Qwen 系有内置兜底价。
 - **没有声音**：音效 mp3 缺失时静默降级，忽略即可。
 - **窗口不见**：单击托盘图标或托盘菜单「显示小鲸鱼」。

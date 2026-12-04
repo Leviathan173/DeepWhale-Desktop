@@ -104,25 +104,6 @@ pub struct AppConfig {
     /// 订阅接口的完整 form body（含 params JSON / sec_token / region），原样重放最稳。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bailian_post_data: Option<String>,
-    /// 梭子蟹中转站（suoxie.codes）登录 JWT（Bearer，约 24h 过期需重抓）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suoxie_token: Option<String>,
-    /// 梭子蟹刷新令牌（长效，JWT 到期前用它静默换新，不必开浏览器）。
-    /// 等同密码级敏感，只在本地 config.json。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suoxie_refresh_token: Option<String>,
-    /// 梭子蟹中转站 API Key（sk-，签到前凑「当日一次成功调用」用）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suoxie_api_key: Option<String>,
-    /// 每日福利自动化开关：签到+抽奖（凭据齐全才会实际跑）。
-    #[serde(default = "default_true")]
-    pub suoxie_welfare: bool,
-    /// 凑调用用的模型名（默认 luna，最便宜）。
-    #[serde(default = "default_welfare_model")]
-    pub suoxie_welfare_model: String,
-    /// 内部状态：福利流程上次完成的日期（Asia/Shanghai，避免当日重复跑）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub suoxie_welfare_date: Option<String>,
     /// 自动获取凭据时优先附加常驻调试浏览器（--remote-debugging-port 启动），失败再拉起新窗口。
     #[serde(default)]
     pub debug_attach: bool,
@@ -134,10 +115,10 @@ pub struct AppConfig {
     /// 用户自定义供应商/模型计价表；None → 用内置默认表（pricing::default_providers）。
     #[serde(default)]
     pub usage_providers: Option<Vec<ProviderCfg>>,
-    /// 小鲸鱼当前展示的供应商（deepseek/bailian/suoxie）。
+    /// 小鲸鱼当前展示的供应商（deepseek/bailian）。
     #[serde(default = "default_provider")]
     pub provider: String,
-    /// 点击鲸鱼时参与气泡轮换的供应商（deepseek/bailian/suoxie）。
+    /// 点击鲸鱼时参与气泡轮换的供应商（deepseek/bailian）。
     #[serde(default = "default_bubble_providers")]
     pub bubble_providers: Vec<String>,
     /// 通知阈值。None/≤0 = 关闭该项通知。
@@ -149,10 +130,6 @@ pub struct AppConfig {
     pub bl_hourly_pct: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bl_remaining_pct: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sx_hourly_limit: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sx_min_balance: Option<f64>,
 }
 
 fn positive(v: Option<f64>) -> Option<f64> {
@@ -169,7 +146,7 @@ fn default_provider() -> String {
 }
 
 fn default_bubble_providers() -> Vec<String> {
-    ["deepseek", "bailian", "suoxie"]
+    ["deepseek", "bailian"]
         .iter()
         .map(|s| s.to_string())
         .collect()
@@ -177,7 +154,7 @@ fn default_bubble_providers() -> Vec<String> {
 
 /// 归一为固定顺序的已知供应商；空白/未知值丢弃，全空回落到默认全选。
 fn norm_bubble_providers(list: &[String]) -> Vec<String> {
-    let out: Vec<String> = ["deepseek", "bailian", "suoxie"]
+    let out: Vec<String> = ["deepseek", "bailian"]
         .iter()
         .filter(|p| list.iter().any(|x| x == *p))
         .map(|p| p.to_string())
@@ -206,15 +183,10 @@ fn default_debug_port() -> u16 {
     9222
 }
 
-fn default_welfare_model() -> String {
-    "luna".to_string()
-}
-
 /// 展示供应商枚举归一：未知值一律回 deepseek。
 pub fn norm_provider(p: &str) -> &'static str {
     match p {
         "bailian" => "bailian",
-        "suoxie" => "suoxie",
         _ => "deepseek",
     }
 }
@@ -234,12 +206,6 @@ impl Default for AppConfig {
             platform_token: None,
             bailian_cookie: None,
             bailian_post_data: None,
-            suoxie_token: None,
-            suoxie_refresh_token: None,
-            suoxie_api_key: None,
-            suoxie_welfare: true,
-            suoxie_welfare_model: default_welfare_model(),
-            suoxie_welfare_date: None,
             debug_attach: false,
             debug_port: default_debug_port(),
             opencode_db: None,
@@ -250,8 +216,6 @@ impl Default for AppConfig {
             ds_min_balance: None,
             bl_hourly_pct: None,
             bl_remaining_pct: None,
-            sx_hourly_limit: None,
-            sx_min_balance: None,
         }
     }
 }
@@ -263,9 +227,6 @@ impl AppConfig {
         self.usage_mode = normalize(&self.usage_mode).to_string();
         self.provider = norm_provider(&self.provider).to_string();
         self.bubble_providers = norm_bubble_providers(&self.bubble_providers);
-        if self.suoxie_welfare_model.trim().is_empty() {
-            self.suoxie_welfare_model = default_welfare_model();
-        }
         self
     }
 }
@@ -361,55 +322,6 @@ pub fn write_bailian_credentials(dir: &Path, cookie: Option<String>, post_data: 
     write_file(dir, &cfg);
 }
 
-/// 只改梭子蟹 token（不动 refresh_token）。
-pub fn write_suoxie_token(dir: &Path, token: Option<String>) {
-    let mut cfg = read(dir);
-    cfg.suoxie_token = token
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    write_file(dir, &cfg);
-}
-
-/// 只改梭子蟹 refresh_token（None → 清空，比如 JWT 被手动清掉时）。
-pub fn write_suoxie_refresh_token(dir: &Path, refresh_token: Option<String>) {
-    let mut cfg = read(dir);
-    cfg.suoxie_refresh_token = refresh_token
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    write_file(dir, &cfg);
-}
-
-/// 只改梭子蟹福利配置。api_key / model 留空 = 保留原值（缺省 luna 由 normalized 兜底）。
-pub fn write_suoxie_welfare(
-    dir: &Path,
-    api_key: Option<String>,
-    enabled: bool,
-    model: Option<String>,
-) {
-    let mut cfg = read(dir);
-    if let Some(k) = api_key
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    {
-        cfg.suoxie_api_key = Some(k);
-    }
-    cfg.suoxie_welfare = enabled;
-    if let Some(m) = model
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    {
-        cfg.suoxie_welfare_model = m;
-    }
-    write_file(dir, &cfg.normalized());
-}
-
-/// 只改福利完成日期标记（内部状态）。
-pub fn write_suoxie_welfare_date(dir: &Path, date: Option<String>) {
-    let mut cfg = read(dir);
-    cfg.suoxie_welfare_date = date.filter(|s| !s.trim().is_empty());
-    write_file(dir, &cfg);
-}
-
 /// 只改「附加调试浏览器」偏好。port=0 归一为默认 9222。
 pub fn write_debug_prefs(dir: &Path, attach: bool, port: u16) {
     let mut cfg = read(dir);
@@ -450,16 +362,12 @@ pub fn write_notify_prefs(
     ds_min_balance: Option<f64>,
     bl_hourly_pct: Option<f64>,
     bl_remaining_pct: Option<f64>,
-    sx_hourly_limit: Option<f64>,
-    sx_min_balance: Option<f64>,
 ) {
     let mut cfg = read(dir);
     cfg.ds_hourly_limit = positive(ds_hourly_limit);
     cfg.ds_min_balance = positive(ds_min_balance);
     cfg.bl_hourly_pct = positive_pct(bl_hourly_pct);
     cfg.bl_remaining_pct = positive_pct(bl_remaining_pct);
-    cfg.sx_hourly_limit = positive(sx_hourly_limit);
-    cfg.sx_min_balance = positive(sx_min_balance);
     write_file(dir, &cfg.normalized());
 }
 
@@ -478,42 +386,31 @@ mod tests {
     fn read_tolerates_utf8_bom() {
         // 记事本 / PowerShell 5 写出的 JSON 带 BOM，解析失败会静默丢全部凭据
         let dir = tmp_dir("dshw-config-bom-test");
-        let body = r#"{"scale":1.3,"sound":true,"vol":0.5,"sound_set":"duck","usage_mode":"token","api_key":"sk-x","suoxie_token":"jwt.y.z"}"#;
+        let body = r#"{"scale":1.3,"sound":true,"vol":0.5,"sound_set":"duck","usage_mode":"token","api_key":"sk-x"}"#;
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(body.as_bytes());
         fs::write(dir.join("config.json"), bytes).unwrap();
         let c = read(&dir);
         assert_eq!(c.scale, 1.3);
         assert_eq!(c.api_key.as_deref(), Some("sk-x"));
-        assert_eq!(c.suoxie_token.as_deref(), Some("jwt.y.z"));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn notify_prefs_roundtrip_and_positive_only() {
         let dir = tmp_dir("dshw-config-notify-test");
-        write_notify_prefs(&dir, None, None, None, None, None, None);
+        write_notify_prefs(&dir, None, None, None, None);
         assert!(read(&dir).ds_hourly_limit.is_none());
 
         // 有效正数保存，0 / 负数 / NaN 归一为 None；百分比 >100 也归一
-        write_notify_prefs(
-            &dir,
-            Some(20.0),
-            Some(0.0),
-            Some(-1.0),
-            Some(150.0),
-            Some(9.0),
-            Some(0.0),
-        );
+        write_notify_prefs(&dir, Some(20.0), Some(0.0), Some(-1.0), Some(150.0));
         let c = read(&dir);
         assert_eq!(c.ds_hourly_limit, Some(20.0));
         assert!(c.ds_min_balance.is_none());
         assert!(c.bl_hourly_pct.is_none());
         assert!(c.bl_remaining_pct.is_none());
-        assert_eq!(c.sx_hourly_limit, Some(9.0));
-        assert!(c.sx_min_balance.is_none());
 
-        write_notify_prefs(&dir, None, None, Some(50.0), Some(100.0), None, None);
+        write_notify_prefs(&dir, None, None, Some(50.0), Some(100.0));
         let c = read(&dir);
         assert_eq!(c.bl_hourly_pct, Some(50.0));
         assert_eq!(c.bl_remaining_pct, Some(100.0));
@@ -525,7 +422,7 @@ mod tests {
     fn notify_prefs_preserve_other_fields() {
         let dir = tmp_dir("dshw-config-notify-test2");
         write_prefs(&dir, 1.7, true, 0.6, "fx1", "token", "/tmp/x.db");
-        write_notify_prefs(&dir, None, Some(5.0), Some(50.0), Some(30.0), None, None);
+        write_notify_prefs(&dir, None, Some(5.0), Some(50.0), Some(30.0));
         let c = read(&dir);
         assert_eq!(c.scale, 1.7);
         assert_eq!(c.usage_mode, "token");
@@ -535,27 +432,16 @@ mod tests {
     }
 
     #[test]
-    fn suoxie_provider_and_token_roundtrip() {
-        let dir = tmp_dir("dshw-config-suoxie-test");
-        write_suoxie_token(&dir, Some("  jwt.abc  ".to_string()));
-        assert_eq!(read(&dir).suoxie_token.as_deref(), Some("jwt.abc"));
-        // refresh_token 独立存取，且写 JWT 不会清掉它
-        assert!(read(&dir).suoxie_refresh_token.is_none());
-        write_suoxie_refresh_token(&dir, Some("  rt.xyz  ".to_string()));
-        assert_eq!(read(&dir).suoxie_refresh_token.as_deref(), Some("rt.xyz"));
-        assert_eq!(read(&dir).suoxie_token.as_deref(), Some("jwt.abc"));
-        // 空 refresh_token → 清空
-        write_suoxie_refresh_token(&dir, Some("   ".to_string()));
-        assert!(read(&dir).suoxie_refresh_token.is_none());
+    fn provider_and_debug_prefs_roundtrip() {
+        let dir = tmp_dir("dshw-config-provider-test");
+        write_provider(&dir, "bailian");
+        assert_eq!(read(&dir).provider, "bailian");
+        // 已下线的 suoxie 与未知值一律归一到 deepseek（兼容旧配置）
         write_provider(&dir, "suoxie");
-        assert_eq!(read(&dir).provider, "suoxie");
-        // 未知供应商归一为 deepseek
+        assert_eq!(read(&dir).provider, "deepseek");
         write_provider(&dir, "bogus");
         assert_eq!(read(&dir).provider, "deepseek");
-        // 空 token → 清空
-        write_suoxie_token(&dir, Some("   ".to_string()));
-        assert!(read(&dir).suoxie_token.is_none());
-        // debug prefs 往返 + port=0 归一 9222 + 不动凭据
+        // debug prefs 往返 + port=0 归一 9222
         assert_eq!(
             (read(&dir).debug_attach, read(&dir).debug_port),
             (false, 9222)
@@ -569,7 +455,8 @@ mod tests {
         let c = read(&dir);
         assert!(!c.debug_attach);
         assert_eq!(c.debug_port, 1234);
-        assert_eq!(norm_provider("suoxie"), "suoxie");
+        assert_eq!(norm_provider("bailian"), "bailian");
+        assert_eq!(norm_provider("suoxie"), "deepseek");
         assert_eq!(norm_provider("x"), "deepseek");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -579,20 +466,21 @@ mod tests {
         let dir = tmp_dir("dshw-config-bubble-test");
         assert_eq!(
             read(&dir).bubble_providers,
-            vec!["deepseek", "bailian", "suoxie"],
+            vec!["deepseek", "bailian"],
             "缺省全选"
         );
-        write_bubble_providers(&dir, &["suoxie".into(), "bogus".into()]);
-        assert_eq!(read(&dir).bubble_providers, vec!["suoxie"]);
+        // 已下线的 suoxie 被丢弃，只留已知项
+        write_bubble_providers(&dir, &["suoxie".into(), "deepseek".into()]);
+        assert_eq!(read(&dir).bubble_providers, vec!["deepseek"]);
         // 固定顺序 + 去重
-        write_bubble_providers(&dir, &["suoxie".into(), "deepseek".into(), "suoxie".into()]);
-        assert_eq!(read(&dir).bubble_providers, vec!["deepseek", "suoxie"]);
+        write_bubble_providers(
+            &dir,
+            &["bailian".into(), "deepseek".into(), "bailian".into()],
+        );
+        assert_eq!(read(&dir).bubble_providers, vec!["deepseek", "bailian"]);
         // 全是未知值 → 回默认全选
         write_bubble_providers(&dir, &["bogus".into()]);
-        assert_eq!(
-            read(&dir).bubble_providers,
-            vec!["deepseek", "bailian", "suoxie"]
-        );
+        assert_eq!(read(&dir).bubble_providers, vec!["deepseek", "bailian"]);
         // 不碰其它配置
         assert_eq!(read(&dir).provider, "deepseek");
         let _ = fs::remove_dir_all(&dir);

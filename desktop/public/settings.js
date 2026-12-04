@@ -12,95 +12,6 @@
   var bailStatus = document.getElementById('bailianstatus')
   var hadBailCookie = null
   var hadBailBody = null
-  var sxTokEl = document.getElementById('suoxie-token')
-  var sxBtn = document.getElementById('autosuoxie')
-  var sxSaveBtn = document.getElementById('savesuoxie')
-  var sxStatus = document.getElementById('suoxiestatus')
-  var hadSxTok = null
-  var sxMsgSeq = 0
-  function sxMsg(t, err) {
-    var seq = ++sxMsgSeq
-    sxStatus.style.color = err ? '#e0433f' : '#2fa24c'
-    sxStatus.textContent = t
-    setTimeout(function () { if (seq === sxMsgSeq) sxStatus.textContent = '' }, 2500)
-  }
-
-  if (sxBtn) {
-    sxBtn.addEventListener('click', function () {
-      sxBtn.disabled = true
-      sxMsg('正在附加调试浏览器…（失败会自动拉起新窗口登录）')
-      TAPI.invoke('capture_suoxie_token').then(function (res) {
-        if (res && res.suoxieToken) {
-          sxTokEl.value = res.suoxieToken
-          hadSxTok = res.suoxieToken
-        }
-        sxMsg('已自动获取并保存梭子蟹 token ✓')
-        refreshBalance()
-      }).catch(function (e) {
-        sxMsg('失败：' + ((e && e.message) || '请尝试手动粘贴'), true)
-      }).finally(function () { sxBtn.disabled = false })
-    })
-  }
-
-  if (sxSaveBtn) {
-    sxSaveBtn.addEventListener('click', function () {
-      sxMsg('正在保存…')
-      TAPI.invoke('save_suoxie_token', {
-        suoxieToken: ((sxTokEl && sxTokEl.value) || '').trim() || hadSxTok
-      }).then(function () {
-        sxMsg('梭子蟹 token 已保存')
-        refreshBalance()
-      }).catch(function () { sxMsg('保存失败', true) })
-    })
-  }
-
-  // ---- 梭子蟹每日福利（签到+抽奖自动化）----
-  var sxKeyEl = document.getElementById('suoxie-api-key')
-  var sxAutoEl = document.getElementById('suoxie-welfare')
-  var sxModelEl = document.getElementById('suoxie-welfare-model')
-  var wfSaveBtn = document.getElementById('savewelfare')
-  var wfRunBtn = document.getElementById('runwelfare')
-  var wfStatus = document.getElementById('welfarestatus')
-  var hadSxKey = null
-  var wfSeq = 0
-  function wfMsg(t, err, keep) {
-    var seq = ++wfSeq
-    if (!wfStatus) return
-    wfStatus.style.color = err ? '#e0433f' : '#2fa24c'
-    wfStatus.textContent = t
-    if (!keep) setTimeout(function () { if (seq === wfSeq) wfStatus.textContent = '' }, 4000)
-  }
-  function shToday() { return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) }
-  function wfApplyCfg(cfg) {
-    if (!cfg) return
-    if (sxAutoEl) sxAutoEl.checked = cfg.suoxieWelfare !== false
-    if (sxModelEl && !sxModelEl.value) sxModelEl.value = cfg.suoxieWelfareModel || ''
-    wfMsg(cfg.suoxieWelfareDate === shToday() ? '今日福利已完成 ✓' : '今日福利未完成', false, true)
-  }
-  if (wfSaveBtn) {
-    wfSaveBtn.addEventListener('click', function () {
-      TAPI.invoke('save_suoxie_welfare', {
-        suoxieApiKey: ((sxKeyEl && sxKeyEl.value) || '').trim() || hadSxKey,
-        suoxieWelfare: !!(sxAutoEl && sxAutoEl.checked),
-        suoxieWelfareModel: ((sxModelEl && sxModelEl.value) || '').trim() || null
-      }).then(function (r) {
-        wfMsg('福利设置已保存' + (r && r.suoxieWelfare ? '（自动开启）' : ''))
-      }).catch(function () { wfMsg('保存失败', true) })
-    })
-  }
-  if (wfRunBtn) {
-    wfRunBtn.addEventListener('click', function () {
-      wfRunBtn.disabled = true
-      wfMsg('执行中…（可能需等约 15s 记账生效）', false, true)
-      TAPI.invoke('run_suoxie_welfare').then(function (r) {
-        wfMsg(((r && r.message) || '完成') + ' ✓')
-        TAPI.invoke('get_config').then(wfApplyCfg).catch(function () {})
-      }).catch(function (e) {
-        wfMsg('失败：' + ((e && e.message) || e), true)
-      }).finally(function () { wfRunBtn.disabled = false })
-    })
-  }
-
   if (bailBtn) {
     bailBtn.addEventListener('click', function () {
       bailBtn.disabled = true
@@ -145,9 +56,7 @@
     dsHourlyLimit: document.getElementById('ds-hourly-limit'),
     dsMinBalance: document.getElementById('ds-min-balance'),
     blHourlyPct: document.getElementById('bl-hourly-pct'),
-    blRemainingPct: document.getElementById('bl-remaining-pct'),
-    sxHourlyLimit: document.getElementById('sx-hourly-limit'),
-    sxMinBalance: document.getElementById('sx-min-balance')
+    blRemainingPct: document.getElementById('bl-remaining-pct')
   }
   var notifyStatus = document.getElementById('notifystatus')
   var notifyBtn = document.getElementById('savenotify')
@@ -216,8 +125,7 @@
   // ---- 点击鲸鱼时展示哪些提供商的气泡 ----
   var bubbleEls = {
     deepseek: document.getElementById('bp-deepseek'),
-    bailian: document.getElementById('bp-bailian'),
-    suoxie: document.getElementById('bp-suoxie')
+    bailian: document.getElementById('bp-bailian')
   }
   var bubbleStatus = document.getElementById('bubblestatus')
   var bubbleBtn = document.getElementById('savebubble')
@@ -257,7 +165,6 @@
           if (bubbleEls[k]) bubbleEls[k].checked = cfg.bubbleProviders.indexOf(k) >= 0
         })
       }
-      wfApplyCfg(cfg)
     })
     .catch(function () {})
 
@@ -268,12 +175,10 @@
       if (data.status === 'failed') {
         var msg = data.error || '凭据刷新失败，请检查调试浏览器登录状态'
         if (data.provider === 'bailian') bailMsg('自动刷新失败：' + msg, true)
-        else if (data.provider === 'suoxie') sxMsg('自动刷新失败：' + msg, true)
         else tokMsg('自动刷新失败：' + msg, true)
       } else if (!credentialRefreshSeen) {
         credentialRefreshSeen = true
         if (data.provider === 'bailian') bailMsg('登录凭据已自动更新')
-        else if (data.provider === 'suoxie') sxMsg('登录凭据已自动更新')
         else tokMsg('登录凭据已自动更新')
       }
     })
@@ -344,8 +249,6 @@
       if (c.platformToken) { tokEl.value = c.platformToken; hadToken = c.platformToken }
       if (c.bailianCookie && bailCookEl) { bailCookEl.value = c.bailianCookie; hadBailCookie = c.bailianCookie }
       if (c.bailianPostData && bailBodyEl) { bailBodyEl.value = c.bailianPostData; hadBailBody = c.bailianPostData }
-      if (c.suoxieToken && sxTokEl) { sxTokEl.value = c.suoxieToken; hadSxTok = c.suoxieToken }
-      if (c.suoxieApiKey && sxKeyEl) { sxKeyEl.value = c.suoxieApiKey; hadSxKey = c.suoxieApiKey }
     }
   }
   TAPI.invoke('load_credentials')
@@ -626,7 +529,7 @@
     link('凭据设置', 'sec-creds')
     link('DeepSeek', 'sec-creds', true)
     link('百炼令牌套餐', 'sec-bailian', true)
-    link('梭子蟹中转站', 'sec-suoxie', true)
+    link('自动获取凭据', 'sec-debug', true)
     link('余额/花费通知', 'sec-notify')
     link('点击展示提供商', 'sec-bubble')
     link('用量计价', 'sec-pricing')
