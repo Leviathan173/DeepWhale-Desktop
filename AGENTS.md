@@ -5,5 +5,5 @@
 - 位置：本机 `D:\workspace\DeepSeek-Balance-Whale-Widget-Anywhere`（git）。
 - 运行：Tauri 开发 / 构建，见 `README.md`。
 - 关键约定：仓库带 `.codegraph/` 索引，理解代码前先 `codegraph explore`。
-- 当前状态：已下线梭子蟹（suoxie.codes）的签到福利与余额显示（2026-12-04）；DeepSeek / 百炼不受影响。
-- 下一步 / 未决：改动尚未提交，待确认是否 commit 与发版。
+- 当前状态：v0.5.0 已发布（2026-12-04）：下线梭子蟹（suoxie.codes）的签到福利与余额显示；DeepSeek / 百炼不受影响。
+- 下一步 / 未决：无。
